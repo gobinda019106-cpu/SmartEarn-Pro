@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SmartEarn Pro - Final</title>
+    
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-database-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-auth-compat.js"></script>
+
+    <script src='https://alwingulla.com/88/tag.min.js' data-zone='10455372' async data-refresh='5'></script>
+
+    <style>
+        body { font-family: 'Segoe UI', Arial, sans-serif; background-color: #fce4ec; margin: 0; padding: 20px; display: flex; flex-direction: column; align-items: center; }
+        .card { background: white; width: 100%; max-width: 350px; border-radius: 20px; padding: 20px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); margin-bottom: 20px; text-align: center; box-sizing: border-box; }
+        .stats-row { display: flex; gap: 15px; width: 100%; max-width: 350px; margin-bottom: 20px; }
+        .stat-box { background: white; flex: 1; padding: 15px; border-radius: 15px; text-align: center; box-shadow: 0 4px 10px rgba(0,0,0,0.05); }
+        .stat-box b { font-size: 20px; color: #d81b60; display: block; margin-top: 5px; }
+        .ad-btn { background: #f8bbd0; color: #333; border: none; width: 100%; padding: 15px; border-radius: 30px; font-size: 18px; font-weight: bold; cursor: pointer; transition: 0.3s; margin-bottom: 10px; width: 100%; }
+        .ad-btn:disabled { background: #ccc; cursor: not-allowed; }
+        .withdraw-input { width: 100%; padding: 12px; margin-top: 10px; border-radius: 10px; border: 1px solid #ddd; box-sizing: border-box; }
+        #loading { margin-top: 50px; font-weight: bold; color: #d81b60; }
+    </style>
+</head>
+<body>
+
+    <div id="loading">ইউজার ভেরিফাই হচ্ছে...</div>
+
+    <div id="homePage" style="width: 100%; display: none; flex-direction: column; align-items: center;">
+        <div class="card">
+            <div id="uName" style="font-size: 20px; font-weight: bold;">User Name</div>
+            <div id="uId" style="color: #666; font-size: 12px;">ID: 000000</div>
+        </div>
+
+        <div class="stats-row">
+            <div class="stat-box">পয়েন্ট<br><b id="userPoints">0.00</b></div>
+            <div class="stat-box">টাকা<br><b id="userTaka">৳ 0.00</b></div>
+        </div>
+
+        <div style="margin-bottom: 10px; font-weight: bold; color: #555;">দৈনিক লিমিট: <span id="adLimit">0</span>/30</div>
+        
+        <button id="adBtn" class="ad-btn" onclick="handleAdClick()">বিজ্ঞাপন দেখুন</button>
+        <button class="ad-btn" style="background: #4CAF50; color: white;" onclick="showPage('withdraw')">টাকা তুলুন (Withdraw)</button>
+    </div>
+
+    <div id="withdrawPage" style="width: 100%; display: none; flex-direction: column; align-items: center;">
+        <div class="card">
+            <h3>টাকা উত্তোলন</h3>
+            <p>ব্যালেন্স: <b id="currentBalText" style="color: #d81b60;">৳ 0.00</b></p>
+            <select id="method" class="withdraw-input">
+                <option value="bKash">bKash (বিকাশ)</option>
+                <option value="Nagad">Nagad (নগদ)</option>
+            </select>
+            <input type="number" id="amount" class="withdraw-input" placeholder="টাকার পরিমাণ (Min ৳50)">
+            <input type="text" id="phone" class="withdraw-input" placeholder="বিকাশ/নগদ নাম্বার">
+            <button class="ad-btn" style="background: #d81b60; color: white; margin-top: 20px;" onclick="submitWithdraw()">Request Withdraw</button>
+            <button onclick="showPage('home')" style="border: none; background: none; color: blue; cursor: pointer; margin-top:10px;">পিছনে যান</button>
+        </div>
+    </div>
+
+    <script>
+        // আপনার নতুন এবং সঠিক Firebase Config
+        const firebaseConfig = {
+            apiKey: "AIzaSyByNxowGzrp_nzjOZeR3GK3bt8O6b0T9XE",
+            authDomain: "pointearnbd.firebaseapp.com",
+            databaseURL: "https://pointearnbd-default-rtdb.firebaseio.com",
+            projectId: "pointearnbd",
+            storageBucket: "pointearnbd.firebasestorage.app",
+            messagingSenderId: "12998022036",
+            appId: "1:12998022036:web:6d53221de1b37dca24f581",
+            measurementId: "G-4KW6T0FDRW"
+        };
+
+        firebase.initializeApp(firebaseConfig);
+        const database = firebase.database();
+        const auth = firebase.auth();
+        const tg = window.Telegram.WebApp;
+
+        let userId = tg.initDataUnsafe.user ? tg.initDataUnsafe.user.id : "test_user_123";
+        let userName = tg.initDataUnsafe.user ? tg.initDataUnsafe.user.first_name : "User";
+
+        function startApp() {
+            auth.signInAnonymously().then(() => {
+                document.getElementById('loading').style.display = 'none';
+                document.getElementById('homePage').style.display = 'flex';
+                document.getElementById('uName').innerText = userName;
+                document.getElementById('uId').innerText = "ID: " + userId;
+                syncUserData();
+            }).catch(err => {
+                alert("Firebase Error: " + err.message);
+            });
+        }
+
+        function syncUserData() {
+            const today = new Date().toLocaleDateString();
+            database.ref('users/' + userId).on('value', (snapshot) => {
+                let data = snapshot.val() || { points: 0, limit: 0, lastDate: today };
+                
+                if (data.lastDate !== today) {
+                    database.ref('users/' + userId).update({ limit: 0, lastDate: today });
+                    data.limit = 0;
+                }
+
+                document.getElementById('userPoints').innerText = data.points.toFixed(2);
+                document.getElementById('userTaka').innerText = "৳ " + (data.points / 100).toFixed(2);
+                document.getElementById('currentBalText').innerText = "৳ " + (data.points / 100).toFixed(2);
+                document.getElementById('adLimit').innerText = data.limit;
+            });
+        }
+
+        function handleAdClick() {
+            if (typeof show_10455372 === 'function') {
+                show_10455372('pop').then(() => {
+                    rewardUser();
+                }).catch(e => {
+                    alert("বিজ্ঞাপন লোড হতে পারেনি।");
+                });
+            } else {
+                alert("বিজ্ঞাপন সিস্টেম লোড হচ্ছে, ৫ সেকেন্ড অপেক্ষা করুন।");
+            }
+        }
+
+        function rewardUser() {
+            const btn = document.getElementById('adBtn');
+            database.ref('users/' + userId).once('value').then((snapshot) => {
+                const data = snapshot.val();
+                if (data.limit < 30) {
+                    database.ref('users/' + userId).update({
+                        points: data.points + 5.00,
+                        limit: data.limit + 1
+                    });
+                    
+                    let timeLeft = 15;
+                    btn.disabled = true;
+                    let timer = setInterval(() => {
+                        btn.innerText = "অপেক্ষা করুন (" + timeLeft + "s)";
+                        timeLeft--;
+                        if (timeLeft < 0) {
+                            clearInterval(timer);
+                            btn.disabled = false;
+                            btn.innerText = "বিজ্ঞাপন দেখুন";
+                        }
+                    }, 1000);
+                } else { alert("আজকের লিমিট শেষ!"); }
+            });
+        }
+
+        function submitWithdraw() {
+            const amount = parseFloat(document.getElementById('amount').value);
+            const phone = document.getElementById('phone').value;
+            const method = document.getElementById('method').value;
+
+            database.ref('users/' + userId).once('value').then((snapshot) => {
+                const data = snapshot.val();
+                const currentTaka = data.points / 100;
+
+                if (amount >= 50 && currentTaka >= amount) {
+                    database.ref('users/' + userId).update({ points: data.points - (amount * 100) });
+                    database.ref('withdraw_requests').push({
+                        userId, userName, amount, phone, method, status: "Pending", time: new Date().toLocaleString()
+                    });
+                    alert("রিকোয়েস্ট সফল!");
+                    showPage('home');
+                } else {
+                    alert("ভুল ইনপুট বা ব্যালেন্স কম!");
+                }
+            });
+        }
+
+        function showPage(p) {
+            document.getElementById('homePage').style.display = (p === 'home' ? 'flex' : 'none');
+            document.getElementById('withdrawPage').style.display = (p === 'withdraw' ? 'flex' : 'none');
+        }
+
+        window.onload = startApp;
+    </script>
+</body>
+</html>
